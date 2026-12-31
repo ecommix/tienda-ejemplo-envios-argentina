@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tienda de ejemplo</title>
+<style>
+  :root { --tinta: #10182b; --gris: #5a657c; --linea: #dfe4ee; --azul: #2952e3; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--tinta); background: #f7f9fc; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 16px 64px; display: grid; gap: 20px; }
+  h1 { margin: 0; font-size: 28px; }
+  h2 { margin: 0 0 12px; font-size: 18px; }
+  section { background: #fff; border: 1px solid var(--linea); border-radius: 12px; padding: 20px; }
+  .fila { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; }
+  .fila small, .opcion small { display: block; color: var(--gris); }
+  label { display: block; font-size: 14px; }
+  input, select { width: 100%; padding: 10px; font: inherit; border: 1px solid #c4ccdb; border-radius: 8px; background: #fff; }
+  .fila input { width: 72px; }
+  .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .opcion { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--linea); border-radius: 8px; margin-top: 8px; cursor: pointer; font-size: 16px; }
+  .opcion input { width: auto; }
+  .opcion b { margin-left: auto; white-space: nowrap; }
+  button { padding: 12px 18px; font: inherit; font-weight: 600; color: #fff; background: var(--azul); border: 0; border-radius: 8px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  [role=status] { min-height: 1.5em; margin: 8px 0 0; }
+  .total { font-size: 20px; font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tienda de ejemplo</h1>
+  <section>
+    <h2>Productos</h2>
+    <div id="productos"></div>
+  </section>
+  <form id="checkout">
+    <section>
+      <h2>Envío</h2>
+      <div class="dos">
+        <label>Código postal<input name="cp" inputmode="numeric" pattern="\d{4}" maxlength="4" required></label>
+        <div style="align-self:end"><button type="button" id="cotizar">Ver opciones</button></div>
+      </div>
+      <div id="opciones"></div>
+      <p id="estado" role="status"></p>
+    </section>
+    <section id="datos" hidden style="margin-top:20px">
+      <h2>Tus datos</h2>
+      <div class="dos">
+        <label>Nombre<input name="nombre" required></label>
+        <label>Apellido<input name="apellido" required></label>
+        <label>Email<input name="email" type="email" required></label>
+        <label>Teléfono<input name="telefono" inputmode="tel" required></label>
+        <label>DNI<input name="dni" inputmode="numeric" required></label>
+      </div>
+      <fieldset id="domicilio" class="dos" style="border:0;padding:0;margin:12px 0 0">
+        <label>Calle<input name="calle" required></label>
+        <label>Altura<input name="altura" required></label>
+        <label>Piso y depto<input name="depto"></label>
+        <label>Localidad<input name="ciudad" required></label>
+      </fieldset>
+      <p class="total">Total: <span id="total"></span></p>
+      <button>Comprar</button>
+    </section>
+  </form>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const formulario = $("checkout");
+const pesos = (n) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+let productos = [], opciones = [], cp = "", elegida = null;
+
+// Crea un elemento. El texto entra como texto, nunca como HTML.
+function crear(tipo, props = {}, ...hijos) {
+  const e = Object.assign(document.createElement(tipo), props);
+  e.append(...hijos);
+  return e;
+}
+async function pedir(ruta, datos) {
+  const r = await fetch(ruta, datos && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+  const cuerpo = await r.json();
+  if (!r.ok) throw new Error(cuerpo.mensaje);
+  return cuerpo;
+}
+const items = () => productos.map((p) => ({ id: p.id, cantidad: Number($(`n-${p.id}`).value) })).filter((i) => i.cantidad > 0);
+const subtotal = () => items().reduce((t, i) => t + productos.find((p) => p.id === i.id).precio * i.cantidad, 0);
+
+// Si cambia el carrito o el destino, el precio anterior ya no vale.
+function borrarOpciones() {
+  opciones = []; elegida = null;
+  $("opciones").replaceChildren();
+  $("datos").hidden = true;
+}
+async function elegir(opcion, lugar) {
+  elegida = opcion;
+  document.querySelector("#sucursales")?.remove();
+  const aSucursal = opcion.entrega === "sucursal";
+  $("domicilio").hidden = $("domicilio").disabled = aSucursal;
+  $("total").textContent = pesos(subtotal() + opcion.precio);
+  $("datos").hidden = aSucursal;
+  if (!aSucursal) return;
+  $("estado").textContent = "Buscando sucursales…";
+  try {
+    const { sucursales } = await pedir(`/api/sucursales?${new URLSearchParams({ cp, transportista: opcion.transportista })}`);
+    if (elegida !== opcion) return;
+    const lista = crear("select", { name: "sucursal", required: true }, ...sucursales.map((s) => crear("option", { value: s.codigo }, `${s.direccion}, ${s.localidad} (${s.horario || "sin horario"})`)));
+    lugar.after(crear("label", { id: "sucursales" }, "Dónde retirás", lista));
+    $("estado").textContent = sucursales.length ? "" : "No hay sucursales cerca. Elegí otra opción.";
+    $("datos").hidden = !sucursales.length;
+  } catch (error) { if (elegida === opcion) $("estado").textContent = error.message; }
+}
+$("cotizar").onclick = async () => {
+  if (!formulario.cp.reportValidity()) return;
+  borrarOpciones();
+  cp = formulario.cp.value;
+  $("estado").textContent = "Consultando precios…";
+  $("cotizar").disabled = true;
+  try {
+    ({ opciones } = await pedir("/api/envios", { cp, items: items() }));
+    $("estado").textContent = opciones.length ? "" : "No hay envíos a ese código postal.";
+    $("opciones").replaceChildren(...opciones.map((o) => {
+      const radio = crear("input", { type: "radio", name: "opcion", required: true });
+      const lugar = crear("label", { className: "opcion" }, radio, crear("span", {}, o.nombre, crear("small", {}, o.plazo_texto ?? "")), crear("b", {}, pesos(o.precio)));
+      radio.onchange = () => elegir(o, lugar);
+      return lugar;
+    }));
+  } catch (error) { $("estado").textContent = error.message; }
+  $("cotizar").disabled = false;
+};
+formulario.cp.oninput = borrarOpciones;
+formulario.onsubmit = async (evento) => {
+  evento.preventDefault();
+  if (!elegida) return;
+  const d = Object.fromEntries(new FormData(formulario));
+  const boton = evento.submitter; if (boton) boton.disabled = true;
+  try {
+    const { numero } = await pedir("/api/pedidos", {
+      items: items(), opcion: elegida.opcion, sucursal: d.sucursal,
+      destinatario: { nombre: d.nombre, apellido: d.apellido, email: d.email, telefono: d.telefono, dni: d.dni },
+      domicilio: { cp, ...(elegida.entrega === "domicilio" && { calle: d.calle, altura: d.altura, ciudad: d.ciudad, ...(d.depto && { depto: d.depto }) }) },
+    });
+    borrarOpciones(); formulario.reset();
+    $("estado").textContent = `Listo: tu pedido es el ${numero}.`;
+  } catch (error) { $("estado").textContent = error.message; }
+  if (boton) boton.disabled = false;
+};
+pedir("/api/productos").then((r) => {
+  productos = r.productos;
+  $("productos").replaceChildren(...productos.map((p, i) =>
+    crear("div", { className: "fila" }, crear("span", {}, p.nombre, crear("small", {}, pesos(p.precio))),
+      crear("input", { id: `n-${p.id}`, type: "number", min: 0, max: 50, value: i ? 0 : 1, ariaLabel: `Cantidad de ${p.nombre}`, oninput: borrarOpciones }))));
+});
+</script>
+</body>
+</html>

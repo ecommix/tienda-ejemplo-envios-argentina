@@ -1,0 +1,13 @@
+{
+  "name": "tienda-ejemplo-envios-argentina",
+  "version": "1.0.0",
+  "description": "Tienda de ejemplo que cotiza Andreani y Correo Argentino con la API de Escala Envíos",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20.6" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env servidor.mjs",
+    "test": "node --test"
+  }
+}
